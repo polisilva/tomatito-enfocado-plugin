@@ -284,6 +284,42 @@ if ( ! $user_id ) {
 
 
 // ─────────────────────────────────────────────────────────────────────────────
+// TEMPO EM FOCO de um pomodoro concluído: soma de TODAS as fases de trabalho,
+// sem os descansos. ($timer->duration guarda só a duração da última fase.)
+// ─────────────────────────────────────────────────────────────────────────────
+function tomatito_segundos_de_foco( $timer ) {
+
+    global $wpdb;
+
+    if ( empty( $timer->pomodoro_id ) ) {
+        return (int) $timer->duration;
+    }
+
+    $pomodoro = $wpdb->get_row( $wpdb->prepare(
+        "SELECT work, cycles, repetitions FROM {$wpdb->prefix}tomatito_pomodoros WHERE id = %d",
+        (int) $timer->pomodoro_id
+    ));
+
+    if ( ! $pomodoro ) {
+        return (int) $timer->duration;
+    }
+
+    $cycles     = max( 1, (int) $pomodoro->cycles );
+    $total_reps = ! empty( $pomodoro->repetitions ) ? (int) $pomodoro->repetitions : 1;
+    $reps       = (int) $timer->repetition_count;
+
+    if ( $timer->phase === 'long_break' && $reps >= $total_reps ) {
+        // Fim de tudo: no último descanso longo o cycle_count não volta a zero
+        $trabalhos = $total_reps * $cycles;
+    } else {
+        $trabalhos = $reps * $cycles + (int) $timer->cycle_count;
+    }
+
+    return $trabalhos > 0 ? $trabalhos * (int) $pomodoro->work * 60 : (int) $timer->duration;
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
 // CALLBACK: COMPLETE
 // Marca o timer como completado. Chamado quando a ÚLTIMA repetição (long_break
 // final) termina — ou seja, depois que /pomodoros/{id}/advance-phase devolve
@@ -356,6 +392,7 @@ function tomatito_api_complete( $request = null ) {
     if ( ! empty( $sesion_pausada ) ) {
 
         // Promove a sessão pausada para completed
+        update_post_meta( $sesion_pausada[0]->ID, 'duration', tomatito_segundos_de_foco( $timer ) );
         update_post_meta( $sesion_pausada[0]->ID, 'state', 'completed' );
 
     } else {
@@ -372,7 +409,7 @@ function tomatito_api_complete( $request = null ) {
         ));
 
         if ( $sesion_id && ! is_wp_error( $sesion_id ) ) {
-            update_post_meta( $sesion_id, 'duration', (int) $timer->duration );
+            update_post_meta( $sesion_id, 'duration', tomatito_segundos_de_foco( $timer ) );
             update_post_meta( $sesion_id, 'state', 'completed' );
         }
     }
