@@ -35,6 +35,13 @@ add_action('rest_api_init', function () {
             $sonido_alarma = get_user_meta( $user_id, 'tomatito_sonido_alarma', true );
             if ( ! $sonido_alarma ) { $sonido_alarma = 'campana'; }
 
+            // Pantalla de inicio elegida en el iPhone: 'clasico' (Contador) o 'resumen',
+            // y la meta diaria del anillo en minutos (null si aún no se envió).
+            // La web no las usa; están aquí para que el reloj muestre lo mismo.
+            $inicio_estilo = get_user_meta( $user_id, 'tomatito_inicio_estilo', true );
+            if ( ! $inicio_estilo ) { $inicio_estilo = 'clasico'; }
+            $meta_foco = (int) get_user_meta( $user_id, 'tomatito_meta_foco', true );
+
             return array(
                 'success' => true,
                 'data'    => array(
@@ -45,6 +52,8 @@ add_action('rest_api_init', function () {
                     'sonido_pomodoro'     => $sonido_pomodoro,
                     'sonido_temporizador' => $sonido_temporizador,
                     'sonido_alarma'       => $sonido_alarma,
+                    'inicio_estilo'       => $inicio_estilo,
+                    'meta_foco'           => $meta_foco > 0 ? $meta_foco : null,
                 ),
             );
         },
@@ -91,6 +100,21 @@ add_action('rest_api_init', function () {
                 $notif = sanitize_text_field( $body['notificaciones'] );
                 if ( in_array( $notif, array( 'on', 'off' ), true ) ) {
                     update_user_meta( $user_id, 'tomatito_notificaciones', $notif );
+                }
+            }
+
+            // Pantalla de inicio y meta diaria del iPhone (las sigue el reloj)
+            if ( isset( $body['inicio_estilo'] ) ) {
+                $inicio_estilo = sanitize_text_field( $body['inicio_estilo'] );
+                if ( in_array( $inicio_estilo, array( 'clasico', 'resumen' ), true ) ) {
+                    update_user_meta( $user_id, 'tomatito_inicio_estilo', $inicio_estilo );
+                }
+            }
+            if ( isset( $body['meta_foco'] ) ) {
+                $meta_foco = (int) $body['meta_foco'];
+                // Los mismos límites que el campo del iPhone
+                if ( $meta_foco >= 5 && $meta_foco <= 600 ) {
+                    update_user_meta( $user_id, 'tomatito_meta_foco', $meta_foco );
                 }
             }
 
