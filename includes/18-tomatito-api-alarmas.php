@@ -284,11 +284,16 @@ add_action('rest_api_init', function () {
 			}
             $id      = (int) $request->get_param('id');
 
+            $alarma = $wpdb->get_row(
+                $wpdb->prepare( "SELECT * FROM $table WHERE id = %d AND user_id = %d", $id, $user_id ),
+                ARRAY_A
+            );
             $deleted = $wpdb->delete( $table, array( 'id' => $id, 'user_id' => $user_id ) );
 
             if ( ! $deleted ) {
                 return array( 'success' => false, 'message' => 'Alarma no encontrada' );
             }
+            tomatito_alarma_callar( $user_id, $alarma );
 
             return array( 'success' => true, 'message' => 'Alarma eliminada' );
         },
@@ -326,6 +331,8 @@ add_action('rest_api_init', function () {
 
             if ( $new_state ) {
                 tomatito_alarma_saltar_hoy( $user_id, (array) $alarma );
+            } else {
+                tomatito_alarma_callar( $user_id, (array) $alarma );
             }
 
             return array(
@@ -341,7 +348,8 @@ add_action('rest_api_init', function () {
     // que detenerla en un dispositivo no la paraba en los demás. Se guarda el
     // instante en que se detuvo (user_meta); /alarmas/upcoming devuelve
     // 'detenida' = true mientras ese instante sea posterior a la hora de hoy
-    // de la alarma, y mañana vuelve a sonar sola.
+    // de la alarma, y mañana vuelve a sonar sola. Una "Sin repetición" era solo
+    // para esa vez: al detenerla se quita de la lista.
     register_rest_route('tomatito/v1', '/alarmas/(?P<id>\d+)/detener', array(
         'methods'             => 'POST',
         'permission_callback' => '__return_true',
@@ -353,10 +361,10 @@ add_action('rest_api_init', function () {
             }
             $id = (int) $request->get_param('id');
 
-            $exists = $wpdb->get_var( $wpdb->prepare(
-                "SELECT id FROM $table WHERE id = %d AND user_id = %d", $id, $user_id
-            ));
-            if ( ! $exists ) {
+            $alarma = $wpdb->get_row( $wpdb->prepare(
+                "SELECT * FROM $table WHERE id = %d AND user_id = %d", $id, $user_id
+            ), ARRAY_A );
+            if ( ! $alarma ) {
                 return array( 'success' => false, 'message' => 'Alarma no encontrada' );
             }
 
@@ -364,6 +372,15 @@ add_action('rest_api_init', function () {
             if ( ! is_array( $map ) ) {
                 $map = array();
             }
+
+            if ( $alarma['repeat_mode'] === 'none' && tomatito_alarma_esta_sonando( $alarma, (int) ( $map[ $id ] ?? 0 ) ) ) {
+                $wpdb->delete( $table, array( 'id' => $id, 'user_id' => $user_id ) );
+                tomatito_alarma_callar( $user_id, $alarma );
+                unset( $map[ $id ] );
+                update_user_meta( $user_id, 'tomatito_alarmas_detenidas', $map );
+                return array( 'success' => true, 'eliminada' => true, 'message' => 'Alarma detenida' );
+            }
+
             $map[ $id ] = time();
             update_user_meta( $user_id, 'tomatito_alarmas_detenidas', $map );
 
@@ -423,6 +440,8 @@ add_action('rest_api_init', function () {
                         $faltan[]  = $item + array( 'detenida' => $detenida );
                     } else {
                         $pasadas[] = $item + array( 'detenida' => $detenida );
+                        // Sonando todavía: al detenerla se quita, no hay "siguiente vez".
+                        if ( $row['repeat_mode'] === 'none' && ! $detenida ) continue;
                     }
                 }
 
@@ -434,6 +453,18 @@ add_action('rest_api_init', function () {
                         'orden'     => $siguiente->getTimestamp(),
                     );
                 }
+            }
+
+            // Las que se quitaron hoy: los demás dispositivos cierran su aviso.
+            foreach ( tomatito_alarmas_quitadas_hoy( $user_id ) as $id => $quitada ) {
+                $pasadas[] = array(
+                    'id'               => (int) $id,
+                    'name'             => $quitada['name'],
+                    'time'             => $quitada['time'],
+                    'sound'            => 'default',
+                    'reminder_minutes' => 5,
+                    'detenida'         => true,
+                );
             }
 
             usort( $proximas, function ( $a, $b ) {
@@ -465,7 +496,8 @@ function tomatito_alarma_sin_dias( $datos ) {
 
 /**
  * ¿Suena esta alarma ese día? Mira la vigencia (fecha de inicio y límite) y la
- * repetición. 'none' (Sin repetición) suena cualquier día mientras esté activa.
+ * repetición. 'none' (Sin repetición) suena cuando llega su hora hasta que
+ * alguien la detiene, y entonces se quita de la lista.
  */
 function tomatito_alarma_suena_el_dia( $row, DateTimeImmutable $dia ) {
     $fecha = $dia->format( 'Y-m-d' );
@@ -508,15 +540,46 @@ function tomatito_alarma_format_dia( DateTimeImmutable $momento, DateTimeImmutab
 }
 
 /**
- * Al crear, editar o activar una alarma cuya hora de hoy ya pasó, hoy no suena:
- * se da por detenida la ocurrencia de hoy y sonará el siguiente día que le toque.
- * Sin esto, una alarma para mañana a las 7:30 creada a las 10:00 sonaba al momento.
+ * ¿Llegó su hora después de $marca (la última vez que se detuvo, creó, editó o
+ * activó)? Mira hoy y, si hoy aún no es la hora, ayer: una de las 23:58 puede
+ * detenerse pasada la medianoche.
  */
-function tomatito_alarma_saltar_hoy( $user_id, $row ) {
+function tomatito_alarma_esta_sonando( $row, $marca ) {
+    if ( (int) $row['is_active'] !== 1 ) return false;
     $ahora = new DateTimeImmutable( 'now', wp_timezone() );
     $hora  = new DateTimeImmutable( $ahora->format( 'Y-m-d' ) . ' ' . $row['time'], wp_timezone() );
-    if ( $hora > $ahora ) return;
+    if ( $hora > $ahora ) $hora = $hora->modify( '-1 day' );
+    return tomatito_alarma_suena_el_dia( $row, $hora ) && $hora->getTimestamp() > $marca;
+}
 
+/** Las alarmas quitadas (detenidas para siempre, borradas o desactivadas) hoy. */
+function tomatito_alarmas_quitadas_hoy( $user_id ) {
+    $quitadas = get_user_meta( $user_id, 'tomatito_alarmas_quitadas', true );
+    $hoy      = wp_date( 'Y-m-d' );
+    return array_filter( is_array( $quitadas ) ? $quitadas : array(), function ( $q ) use ( $hoy ) {
+        return $q['dia'] === $hoy;
+    } );
+}
+
+/**
+ * Una alarma que deja de estar activa puede estar sonando en otro dispositivo:
+ * se apunta el resto del día para que /alarmas/upcoming la mande como 'detenida'
+ * y allí también se calle y se cierre el aviso.
+ */
+function tomatito_alarma_callar( $user_id, $row ) {
+    $hhmm = substr( $row['time'], 0, 5 );
+    if ( $hhmm > wp_date( 'H:i' ) ) return; // hoy aún no ha sonado
+    $quitadas = tomatito_alarmas_quitadas_hoy( $user_id );
+    $quitadas[ (int) $row['id'] ] = array( 'name' => $row['name'], 'time' => $hhmm, 'dia' => wp_date( 'Y-m-d' ) );
+    update_user_meta( $user_id, 'tomatito_alarmas_quitadas', $quitadas );
+}
+
+/**
+ * Al crear, editar o activar una alarma cuenta desde ese momento: si su hora de
+ * hoy ya pasó, hoy no suena y sonará el siguiente día que le toque. Sin esto,
+ * una alarma para mañana a las 7:30 creada a las 10:00 sonaba al momento.
+ */
+function tomatito_alarma_saltar_hoy( $user_id, $row ) {
     $map = get_user_meta( $user_id, 'tomatito_alarmas_detenidas', true );
     if ( ! is_array( $map ) ) $map = array();
     $map[ (int) $row['id'] ] = time();

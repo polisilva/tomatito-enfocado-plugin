@@ -1529,6 +1529,7 @@ async function loadAlarmas() {
         loadAlarmas();
         setInterval(sincronizarAlarmas, 15000);
         document.addEventListener('visibilitychange', sincronizarAlarmas);
+        document.addEventListener('tomatito:alarma-detenida', sincronizarAlarmas);
 
         // Se vieram do dashboard com ?new=alarma
         const params = new URLSearchParams(window.location.search);

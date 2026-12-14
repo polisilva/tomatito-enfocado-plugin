@@ -529,8 +529,16 @@ window.tomatitoAlert = function(message, options) {
                     method: 'POST',
                     credentials: 'include',
                     headers: { 'X-WP-Nonce': (window.wpApiSettings ? wpApiSettings.nonce : '') }
-                }).catch(function() {});
+                }).then(avisarAlarmaDetenida).catch(function() {});
+            } else {
+                avisarAlarmaDetenida();
             }
+        }
+
+        // La lista de la página se pone al día al momento: una "Sin repetición"
+        // desaparece al detenerla.
+        function avisarAlarmaDetenida() {
+            document.dispatchEvent(new Event('tomatito:alarma-detenida'));
         }
 
         function mostrarAvisoAlarma(chave, name, time, reminderMinutes) {

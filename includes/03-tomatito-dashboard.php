@@ -2783,6 +2783,7 @@ document.addEventListener('DOMContentLoaded', function () {
     document.addEventListener('visibilitychange', function () {
         if (!document.hidden) sincronizarDashboard();
     });
+    document.addEventListener('tomatito:alarma-detenida', loadUpcomingAlarmas);
 });
 
 </script>
