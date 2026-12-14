@@ -1602,14 +1602,17 @@ if (reiniciarLastBtn) {
         var list = document.getElementById('alarmas-list');
         if (!list) return;
         list.innerHTML = '';
-        if (!data.success || data.data.length === 0) {
+        // 'proximas' trae la siguiente vez que suena cada una, sea hoy u otro día.
+        var proximas = data.proximas || data.data || [];
+        if (!data.success || proximas.length === 0) {
             list.innerHTML = '<div class="item" style="color:#9ca3af;">Sin alarmas activas</div>';
             return;
         }
-        data.data.slice(0, 2).forEach(function(item) {
+        proximas.slice(0, 2).forEach(function(item) {
             var row = document.createElement('div');
             row.classList.add('item');
-            row.innerHTML = '\uD83D\uDD14 ' + item.name + ' \u2013 ' + item.time;
+            var dia = item.day_label && item.day_label !== 'Hoy' ? ' \u00B7 ' + item.day_label : '';
+            row.innerHTML = '\uD83D\uDD14 ' + item.name + ' \u2013 ' + item.time + dia;
             list.appendChild(row);
         });
     } catch (error) {

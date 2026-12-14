@@ -730,8 +730,12 @@ async function vigiarAlarmasGlobal() {
             // también — cierra el aviso y calla la sirena.
             if (alarma.detenida) {
                 var chaveDetenida = id + '_' + hojeStr + '_' + time;
-                if (!alarmasDetenidas[chaveDetenida]) {
+                if (alarmasPendentes[chaveDetenida]) {
                     detenerAlarma(chaveDetenida, false);
+                } else if (!alarmasDetenidas[chaveDetenida]) {
+                    // No estaba sonando aquí: solo se apunta, sin callar a otra que sí suene.
+                    alarmasDetenidas[chaveDetenida] = true;
+                    guardarAlarmasDetenidas();
                 }
                 return;
             }
