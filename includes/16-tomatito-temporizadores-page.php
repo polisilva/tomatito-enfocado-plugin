@@ -1061,6 +1061,31 @@ async function loadTemporizadores() {
         }
     }
 
+    // ============================================
+    // SINCRONIZACIÓN: lo que se crea, cambia o borra en el iPhone, en el reloj
+    // o en otra pestaña aparece aquí solo (cada 15 s y al volver a la página).
+    // Solo se vuelve a pintar si algo cambió; si falla, se queda la lista que había.
+    // ============================================
+    async function sincronizarTemporizadores() {
+        if (document.hidden) return;
+        const antes = allTemporizadores;
+        try {
+            const res  = await fetch('/wp-json/tomatito/v1/temporizadores?nocache=' + Date.now(), {
+                cache: 'no-store',
+                credentials: 'include',
+                headers: { 'X-WP-Nonce': wpApiSettings.nonce }
+            });
+            const data = await res.json();
+            // Si la lista se recargó mientras tanto, esta respuesta ya es vieja.
+            if (!data.success || allTemporizadores !== antes) return;
+            if (JSON.stringify(data.data) === JSON.stringify(allTemporizadores)) return;
+            allTemporizadores = data.data;
+            renderTemporizadores();
+        } catch (error) {
+            console.error('Error al sincronizar temporizadores:', error);
+        }
+    }
+
     function renderTemporizadores() {
         const list       = document.getElementById('temp-list');
         const counter    = document.getElementById('temp-counter');
@@ -1475,6 +1500,8 @@ async function loadTemporizadores() {
     document.addEventListener('DOMContentLoaded', function() {
         initCustomSelects();   // ⚠️ NOVO: veste os selects (filtros + formulário)
         loadTemporizadores();
+        setInterval(sincronizarTemporizadores, 15000);
+        document.addEventListener('visibilitychange', sincronizarTemporizadores);
 
         // Se vieram do dashboard com ?new=temporizador
         const params = new URLSearchParams(window.location.search);

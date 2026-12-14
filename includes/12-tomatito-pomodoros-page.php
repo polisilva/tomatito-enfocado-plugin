@@ -1363,6 +1363,31 @@ async function completePomodoro(pid, timerId) {
     renderPomodoros();
 }
 
+    // ============================================
+    // SINCRONIZACIÓN: lo que se crea, cambia o borra en el iPhone, en el reloj
+    // o en otra pestaña aparece aquí solo (cada 15 s y al volver a la página).
+    // Solo se vuelve a pintar si algo cambió; si falla, se queda la lista que había.
+    // ============================================
+    async function sincronizarPomodoros() {
+        if (document.hidden) return;
+        const antes = allPomodoros;
+        try {
+            const res  = await fetch('/wp-json/tomatito/v1/pomodoros?nocache=' + Date.now(), {
+                cache: 'no-store',
+                credentials: 'include',
+                headers: { 'X-WP-Nonce': wpApiSettings.nonce }
+            });
+            const data = await res.json();
+            // Si la lista se recargó mientras tanto, esta respuesta ya es vieja.
+            if (!data.success || allPomodoros !== antes) return;
+            if (JSON.stringify(data.data) === JSON.stringify(allPomodoros)) return;
+            allPomodoros = data.data;
+            renderPomodoros();
+        } catch (error) {
+            console.error('Error al sincronizar pomodoros:', error);
+        }
+    }
+
     function renderPomodoros() {
         const list       = document.getElementById('pomodoros-list');
         const counter    = document.getElementById('pomodoros-counter');
@@ -1934,8 +1959,10 @@ document.getElementById('filter-sort').addEventListener('change', onFilterChange
     document.addEventListener('DOMContentLoaded', function() {
         initCustomSelects();                             // ⚠️ NOVO: veste os selects
         loadPomodoros();
+        setInterval(sincronizarPomodoros, 15000);
+        document.addEventListener('visibilitychange', sincronizarPomodoros);
         fetchActiveMap();                                // 1ª chamada
-        setInterval(fetchActiveMap, 30000);              // sincroniza com servidor a cada 30s
+        setInterval(fetchActiveMap, 15000);              // sincroniza com servidor a cada 15s
         setInterval(tickActivePomodorosTable, 1000);     // decrementa localmente a cada 1s
         // Se vieram do dashboard com ?new=pomodoro, abre o formulário automaticamente
         const params = new URLSearchParams(window.location.search);

@@ -2414,9 +2414,10 @@ async function loadHistory( page ) {
 
     } catch ( error ) {
         console.error( 'Erro ao carregar hist\u00F3rico:', error );
+        // Si ya había historial en pantalla, se queda: esto también se llama solo cada 15 s.
         const list = document.getElementById('history-list');
-        if ( list ) {
-            list.innerHTML = '<p class="history-empty">Nenhum pomodoro hoje ainda</p>';
+        if ( list && ! list.children.length ) {
+            list.innerHTML = '<p class="history-empty"> Ningun pomodoro hoy </p>';
         }
     }
 }
@@ -2746,6 +2747,21 @@ async function initDashboard() {
     syncCardFromCache();
 }
 
+// ============================================
+// SINCRONIZACIÓN: lo que se crea, inicia, para o cambia en el iPhone, en el
+// reloj o en otra pestaña aparece aquí solo (cada 15 s y al volver a la página).
+// Lo que está en marcha se pide siempre; el resto, solo con la página a la vista.
+// ============================================
+async function sincronizarDashboard() {
+    await fetchActivePomodoros();
+    await fetchActiveTemporizadores();
+    if (document.hidden) return;
+    await initDashboard();      // cartón rojo y "Reiniciar el último"
+    await carregarPrincipal();  // ⭐ elegido en otro dispositivo
+    await loadUpcomingAlarmas();
+    await loadHistory();
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     initDashboard();
     loadHistory();
@@ -2758,10 +2774,12 @@ document.addEventListener('DOMContentLoaded', function () {
     fetchActivePomodoros();
     carregarPrincipal();                // l\u00EA qual \u00E9 o favorito guardado
     loadUpcomingAlarmas();
-    setInterval(fetchActiveTemporizadores, 30000);
     setInterval(tickActiveTemporizadores, 1000);
-    setInterval(fetchActivePomodoros, 30000);
     setInterval(tickActivePomodoros, 1000);
+    setInterval(sincronizarDashboard, 15000);
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) sincronizarDashboard();
+    });
 });
 
 </script>

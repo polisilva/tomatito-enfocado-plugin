@@ -1049,6 +1049,31 @@ async function loadAlarmas() {
         }
     }
 
+    // ============================================
+    // SINCRONIZACIÓN: lo que se crea, cambia o borra en el iPhone, en el reloj
+    // o en otra pestaña aparece aquí solo (cada 15 s y al volver a la página).
+    // Solo se vuelve a pintar si algo cambió; si falla, se queda la lista que había.
+    // ============================================
+    async function sincronizarAlarmas() {
+        if (document.hidden) return;
+        const antes = allAlarmas;
+        try {
+            const res  = await fetch('/wp-json/tomatito/v1/alarmas?nocache=' + Date.now(), {
+                cache: 'no-store',
+                credentials: 'include',
+                headers: { 'X-WP-Nonce': wpApiSettings.nonce }
+            });
+            const data = await res.json();
+            // Si la lista se recargó mientras tanto, esta respuesta ya es vieja.
+            if (!data.success || allAlarmas !== antes) return;
+            if (JSON.stringify(data.data) === JSON.stringify(allAlarmas)) return;
+            allAlarmas = data.data;
+            renderAlarmas();
+        } catch (error) {
+            console.error('Error al sincronizar alarmas:', error);
+        }
+    }
+
     function renderAlarmas() {
         const list       = document.getElementById('alarmas-list');
         const counter    = document.getElementById('alarmas-counter');
@@ -1433,6 +1458,8 @@ async function loadAlarmas() {
                     const alarma = allAlarmas.find(a => a.id == id);
                     if (alarma) {
                         alarma.is_active = result.is_active;
+                        // Lista nueva: así una sincronización pedida antes del cambio se descarta.
+                        allAlarmas = allAlarmas.slice();
                         renderAlarmas();
                     }
                 } else {
@@ -1500,6 +1527,8 @@ async function loadAlarmas() {
     document.addEventListener('DOMContentLoaded', function() {
         initCustomSelects();   // ⚠️ NOVO: veste os selects (filtros + formulário)
         loadAlarmas();
+        setInterval(sincronizarAlarmas, 15000);
+        document.addEventListener('visibilitychange', sincronizarAlarmas);
 
         // Se vieram do dashboard com ?new=alarma
         const params = new URLSearchParams(window.location.search);
