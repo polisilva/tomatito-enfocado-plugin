@@ -194,6 +194,31 @@ function tomatito_api_pause() {
 // Retoma um timer pausado
 // ⚠️ NOTA: mantida por compatibilidade — ver nota em tomatito_api_pause().
 // ─────────────────────────────────────────────────────────────────────────────
+/**
+ * Retoma um pomodoro pausado. `duration` continua a ser a duração da fase inteira
+ * (o "de 25:00" da web, do iPhone e do relógio): em vez de a trocar pelo que faltava,
+ * recua-se started_at o tempo que já se tinha feito. Antes, ao retomar, o total passava
+ * a "de 24:55", o anel voltava a ficar cheio e, ao cancelar, o histórico só contava o
+ * tempo desde que se retomou. Devolve o tempo que falta.
+ */
+function tomatito_retomar_pomodoro( $timer ) {
+
+    global $wpdb;
+
+    $time_left = max( 0, (int) $timer->time_left );
+    $duration  = max( (int) $timer->duration, $time_left );
+
+    $wpdb->update( $wpdb->prefix . 'tomatito_timers', array(
+        'state'      => 'running',
+        'duration'   => $duration,
+        // Hora local do WordPress, como current_time( 'mysql' ) e tomatito_calc_time_left().
+        'started_at' => wp_date( 'Y-m-d H:i:s', time() - ( $duration - $time_left ) ),
+        'updated_at' => current_time( 'mysql' ),
+    ), array( 'id' => $timer->id ) );
+
+    return $time_left;
+}
+
 function tomatito_api_resume() {
 
     global $wpdb;
@@ -214,16 +239,11 @@ function tomatito_api_resume() {
         return array( 'success' => false, 'message' => 'No hay timer pausado' );
     }
 
-    $wpdb->update( $table, array(
-        'state'      => 'running',
-        'duration'   => (int) $timer->time_left, // recomeça a partir do que restava
-        'started_at' => current_time( 'mysql' ),
-        'updated_at' => current_time( 'mysql' ),
-    ), array( 'id' => $timer->id ) );
+    $time_left = tomatito_retomar_pomodoro( $timer );
 
     return array(
         'success'   => true,
-        'time_left' => (int) $timer->time_left,
+        'time_left' => $time_left,
         'message'   => 'RESUME OK',
     );
 }

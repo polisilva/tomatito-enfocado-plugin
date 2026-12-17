@@ -336,14 +336,10 @@ add_action('rest_api_init', function () {
                 return array( 'success' => false, 'message' => 'No hay timer pausado' );
             }
 
-            $wpdb->update( $table_timers, array(
-                'state'      => 'running',
-                'duration'   => (int) $timer->time_left,
-                'started_at' => current_time( 'mysql' ),
-                'updated_at' => current_time( 'mysql' ),
-            ), array( 'id' => $timer->id ) );
+            // Mantém a duração da fase inteira ("de 25:00"): ver tomatito_retomar_pomodoro().
+            $time_left = tomatito_retomar_pomodoro( $timer );
 
-            return array( 'success' => true, 'time_left' => (int) $timer->time_left, 'message' => 'RESUME OK' );
+            return array( 'success' => true, 'time_left' => $time_left, 'message' => 'RESUME OK' );
         },
     ));
 
